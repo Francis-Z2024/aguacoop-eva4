@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supervisión Aguacoop · Dashboard web</title>
+<meta name="description" content="Dashboard público del SCADA anti-rebose Aguacoop (canaleta Parshall). Datos en tiempo real desde Node-RED vía MQTT.">
+<style>
+  :root{
+    --azul:#0b6fa4; --azul2:#0094ce; --fondo:#eef2f6; --card:#fff; --texto:#1c2733; --suave:#5d6b7a;
+    --ok:#1f9d55; --warn:#e0a100; --crit:#d42a2a; --gris:#c9d1d9; --linea:#e3e8ee;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--fondo);color:var(--texto)}
+  header{background:var(--azul);color:#fff;padding:10px 16px;position:sticky;top:0;z-index:10;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+  .hrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;max-width:1400px;margin:0 auto}
+  header h1{font-size:1.05rem;margin:0;font-weight:600}
+  header small{opacity:.85;font-weight:400}
+  .badges{display:flex;flex-wrap:wrap;gap:6px}
+  .badge{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.14);border-radius:999px;padding:3px 10px;font-size:.78rem;white-space:nowrap}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--gris)}
+  .dot.ok{background:#3ee07f}.dot.warn{background:#ffd34d}.dot.crit{background:#ff5b5b}
+  #alertas{max-width:1400px;margin:10px auto 0;padding:0 12px}
+  .alerta{display:flex;gap:10px;align-items:center;border-radius:8px;padding:10px 14px;margin-bottom:8px;font-weight:600;font-size:.92rem}
+  .alerta.crit{background:#fde3e3;color:#8f1010;border-left:6px solid var(--crit)}
+  .alerta.warn{background:#fff4d1;color:#6b4e00;border-left:6px solid var(--warn)}
+  .alerta.ok{background:#e1f6ea;color:#0d5c30;border-left:6px solid var(--ok)}
+  main{max-width:1400px;margin:0 auto;padding:6px 12px 30px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  section.card{background:var(--card);border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:12px 14px}
+  section.wide{grid-column:1/-1}
+  @media (min-width:1000px){ main{grid-template-columns:1fr 1fr} }
+  h2{font-size:.95rem;color:var(--azul2);margin:0 0 10px;font-weight:600}
+  h3{font-size:.82rem;margin:12px 0 4px;color:var(--suave);font-weight:600;text-align:center}
+  table{width:100%;border-collapse:collapse;font-size:.82rem}
+  th,td{padding:5px 4px;border-bottom:1px solid var(--linea);text-align:left}
+  th{color:var(--suave);font-weight:600;font-size:.74rem;text-transform:uppercase;letter-spacing:.02em}
+  td.v{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  td.r{color:var(--suave);white-space:nowrap}
+  tr.fuera td{background:#fde3e3}
+  .gauges{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .gauge{text-align:center}
+  .gauge svg{width:100%;max-width:210px;height:auto}
+  .lamps{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+  .lamp{display:flex;align-items:center;gap:8px;border:1px solid var(--linea);border-radius:8px;padding:6px 8px;font-size:.78rem}
+  .lamp .l{width:14px;height:14px;border-radius:50%;background:var(--gris);flex:none;box-shadow:inset 0 0 0 2px rgba(0,0,0,.08)}
+  .lamp.on .l{background:var(--ok)} .lamp.on.rojo .l{background:var(--crit)} .lamp.on.amar .l{background:var(--warn)}
+  .lamp b{display:block;font-size:.8rem}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .kpi{border:1px solid var(--linea);border-radius:8px;padding:8px}
+  .kpi .t{font-size:.72rem;color:var(--suave);font-weight:600}
+  .kpi .n{font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0}
+  .kpi .n small{font-size:.75rem;color:var(--suave);font-weight:600}
+  .kpi .c{height:90px;position:relative}
+  .graf{position:relative;height:230px}
+  .graf.alto{height:280px}
+  .tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+  .tools button{border:1px solid var(--azul2);background:#fff;color:var(--azul);border-radius:6px;padding:4px 10px;font-size:.8rem;cursor:pointer}
+  .tools button.act{background:var(--azul2);color:#fff}
+  .tools .sp{flex:1}
+  .nota{font-size:.74rem;color:var(--suave);margin:6px 0 0}
+  .tabla-hist{max-height:260px;overflow:auto;margin-top:8px}
+  .tabla-hist td,.tabla-hist th{text-align:right;font-variant-numeric:tabular-nums}
+  .tabla-hist td:first-child,.tabla-hist th:first-child{text-align:left}
+  footer{max-width:1400px;margin:0 auto;padding:0 16px 30px;font-size:.75rem;color:var(--suave)}
+  @media (max-width:420px){ .kpi .n{font-size:1.25rem} header h1{font-size:.95rem} }
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <h1>Supervisión Aguacoop <small>· Control anti-rebose y caudal Parshall</small></h1>
+    <div class="badges">
+      <span class="badge"><span class="dot" id="dWeb"></span><span id="tWeb">Web: conectando…</span></span>
+      <span class="badge"><span class="dot" id="dNr"></span><span id="tNr">Node-RED: ?</span></span>
+      <span class="badge"><span class="dot" id="dPlc"></span><span id="tPlc">PLC: ?</span></span>
+      <span class="badge" id="tAge">Último dato: —</span>
+    </div>
+  </div>
+</header>
+
+<div id="alertas"></div>
+
+<main>
+  <!-- 1. VARIABLES -->
+  <section class="card">
+    <h2>1. Variables de proceso y estado</h2>
+    <div class="gauges">
+      <div class="gauge"><h3>Nivel estanque (cm)</h3><svg id="gNivel" viewBox="0 0 200 120"></svg></div>
+      <div class="gauge"><h3>Apertura compuerta (%)</h3><svg id="gApert" viewBox="0 0 200 120"></svg></div>
+    </div>
+    <div class="lamps">
+      <div class="lamp" id="lFcC"><span class="l"></span><span><b>FC Cerrado</b>3SE5122</span></div>
+      <div class="lamp" id="lFcA"><span class="l"></span><span><b>FC Abierto</b>3SE5000</span></div>
+      <div class="lamp" id="lMan"><span class="l"></span><span><b>Modo</b><span id="tMan">—</span></span></div>
+      <div class="lamp" id="lCmd"><span class="l"></span><span><b>Cmd abrir manual</b><span id="tCmd">—</span></span></div>
+    </div>
+    <h3 style="text-align:left">Tabla de variables (DB1 · Datos_NodeRED)</h3>
+    <table>
+      <thead><tr><th>Variable</th><th style="text-align:right">Valor</th><th>Unidad</th><th>Rango</th></tr></thead>
+      <tbody id="tbVars"></tbody>
+    </table>
+  </section>
+
+  <!-- 2. KPI -->
+  <section class="card">
+    <h2>2. Indicadores clave de desempeño (KPI)</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="t">KPI 1 · Caudal máximo evacuado</div><div class="n" id="k1">— <small>L/s</small></div><div class="c"><canvas id="ck1"></canvas></div></div>
+      <div class="kpi"><div class="t">KPI 2 · Tiempo activo compuerta</div><div class="n" id="k2">— <small>s</small></div><div class="c"><canvas id="ck2"></canvas></div></div>
+      <div class="kpi"><div class="t">KPI 3 · Ciclos de apertura</div><div class="n" id="k3">— <small>ciclos</small></div><div class="c"><canvas id="ck3"></canvas></div></div>
+      <div class="kpi"><div class="t">KPI 4 · Tiempo en alerta de rebose</div><div class="n" id="k4">— <small>s</small></div><div class="c"><canvas id="ck4"></canvas></div></div>
+      <div class="kpi"><div class="t">KPI 5 · Eficacia de contención</div><div class="n" id="k5">— <small>%</small></div><div class="c" style="display:flex;justify-content:center"><svg id="gEfic" viewBox="0 0 200 120" style="height:90px"></svg></div></div>
+    </div>
+    <p class="nota">KPI 2 y 4 se comparan contra el tiempo total de operación (<span id="tTot">—</span>). Rebose = nivel &gt; 35,0 cm.</p>
+  </section>
+
+  <!-- 3. RELACIONES -->
+  <section class="card wide">
+    <h2>3. Relaciones entre variables</h2>
+    <div class="tools">
+      <span>Ventana:</span>
+      <button data-w="120" class="act">2 min</button><button data-w="600">10 min</button><button data-w="1800">30 min</button><button data-w="3600">60 min</button>
+    </div>
+    <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+      <div><h3>Nivel (cm) y setpoint vs apertura de compuerta (%) · doble eje</h3><div class="graf"><canvas id="cR1"></canvas></div></div>
+      <div><h3>Caudal de entrada vs caudal evacuado Parshall (L/s)</h3><div class="graf"><canvas id="cR2"></canvas></div></div>
+      <div><h3>Dispersión: apertura (%) vs caudal Parshall (L/s), color = nivel</h3><div class="graf"><canvas id="cR3"></canvas></div></div>
+    </div>
+  </section>
+
+  <!-- 4. HISTORIAL -->
+  <section class="card wide">
+    <h2>4. Registro histórico</h2>
+    <div class="tools">
+      <span id="hInfo">Sin datos aún</span><span class="sp"></span>
+      <button id="bCsv">Descargar CSV</button>
+    </div>
+    <div class="graf alto"><canvas id="cHist"></canvas></div>
+    <div class="tabla-hist">
+      <table><thead><tr><th>Hora</th><th>Nivel cm</th><th>Apert. %</th><th>Q in L/s</th><th>Q out L/s</th><th>SP cm</th></tr></thead><tbody id="tbHist"></tbody></table>
+    </div>
+    <p class="nota">Node-RED guarda la última hora (1 muestra cada 5 s) y la publica como mensaje retenido, así que al abrir la página se ve el historial aunque recién te conectes.</p>
+  </section>
+  <!-- 5. CLASIFICACIÓN Y REPRESENTACIÓN -->
+  <section class="card wide">
+    <h2>5. Clasificación de variables y justificación de la representación</h2>
+    <div style="overflow:auto"><table>
+      <thead><tr><th>Variable</th><th>Tipo</th><th>Unidad</th><th>Rango</th><th>Representación</th><th>Escala de tiempo</th></tr></thead>
+      <tbody id="tbJust"></tbody>
+    </table></div>
+    <p class="nota"><b>Criterio:</b> las variables continuas que cambian en el tiempo se muestran en gráficos de línea (para ver dinámica, estabilización y error en régimen permanente) y en gauge cuando importa el valor instantáneo frente a un límite (nivel vs 35 cm). Las variables binarias se muestran como indicador LED porque solo tienen dos estados. Para comparar magnitudes acumuladas (tiempo activo vs cerrado, seguro vs rebose) se usan barras. <b>Escala de tiempo:</b> la constante de tiempo del estanque es de minutos (A = 0,4 L/cm), por eso la adquisición es de 1 s (captura transitorios sin saturar la red), la ventana por defecto es de 2 min para ver la respuesta del lazo P y se puede ampliar a 60 min para tendencias; el historial guarda 1 muestra cada 5 s durante 1 h.</p>
+  </section>
+</main>
+
+<footer>
+  Arquitectura: PLC S7-1200 (S7-PLCSIM V13) → NetToPLCSim (ISO-on-TCP, puerto 102) → Node-RED (node-red-contrib-s7, ciclo 1 s) → MQTT (broker público) → esta página (MQTT sobre WebSocket seguro).
+  Página de solo lectura: el control manual se mantiene en el SCADA local por seguridad.
+  <br>Gestión y Análisis de Datos para la Industria · MOGA08 · R. González, C. Novoa, F. Zapata.
+</footer>
+
+<script src="lib/mqtt.min.js"></script>
+<script src="lib/chart.umd.min.js"></script>
+<script>
+/* ================== CONFIGURACIÓN ================== */
+const qs = new URLSearchParams(location.search);
+const TOPIC = qs.get('t') || 'moga08/aguacoop/grupo-rcf';     // debe coincidir con Node-RED
+const BROKERS = qs.get('broker') ? [qs.get('broker')] : [
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt'
+];
+const STALE_S = 5;          // s sin datos => falla de comunicación
+const MAXPTS = 3600;        // puntos en memoria (1 h a 1 s)
+
+/* Variables: clave, nombre, unidad, min, max, decimales */
+const VARS = [
+  ['nivel',   'Nivel_Estanque',      'cm',  0, 39.5, 2, 'Continua', 'Gauge con zonas de color + línea de tendencia', 'Instantáneo 1 s; tendencia 2–60 min'],
+  ['q_out',   'Caudal_Parshall',     'L/s', 0, 2.84, 2, 'Continua', 'Línea superpuesta con caudal de entrada', 'Ventana 2–60 min (muestras de 1 s)'],
+  ['apertura','Apertura_Compuerta',  '%',   0, 100, 1, 'Continua', 'Gauge + línea en doble eje con el nivel', 'Instantáneo 1 s; tendencia 2–60 min'],
+  ['sp',      'Setpoint_Nivel',      'cm',  0, 39.5, 1, 'Continua (consigna)', 'Línea punteada sobre el nivel', 'Misma escala que el nivel'],
+  ['q_in',    'Caudal_Entrada_Sim',  'L/s', 0, 2.5, 2, 'Continua (perturbación)', 'Línea superpuesta con caudal Parshall', 'Ventana 2–60 min'],
+  ['fc_cerr', 'FC_Cerrado',          '0/1', 0, 1, 0, 'Estado (binaria)', 'Indicador LED', 'Instantáneo 1 s'],
+  ['fc_ab',   'FC_Abierto',          '0/1', 0, 1, 0, 'Estado (binaria)', 'Indicador LED', 'Instantáneo 1 s'],
+  ['manual',  'Modo_Manual',         '0/1', 0, 1, 0, 'Estado (binaria)', 'Indicador LED + texto AUTO/MANUAL', 'Instantáneo 1 s'],
+  ['cmd',     'Cmd_Abrir_Manual',    '0/1', 0, 1, 0, 'Estado (binaria)', 'Indicador LED', 'Instantáneo 1 s'],
+];
+const NIVEL_ALERTA = 35.0;
+
+/* ================== ESTADO ================== */
+let ultimo = null, lastRx = 0, nodered = null, webOk = false, brokerIdx = 0, client = null;
+const serie = [];   // {t, nivel, apertura, q_out, q_in, sp, k:{...}}
+let ventana = 120;
+const fmt = (x,d)=> (x==null||isNaN(x)) ? '—' : Number(x).toLocaleString('es-CL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const hora = t => new Date(t).toLocaleTimeString('es-CL',{hour12:false});
+
+/* ================== TABLA VARIABLES ================== */
+const tb = document.getElementById('tbVars');
+tb.innerHTML = VARS.map(v=>`<tr id="r_${v[0]}"><td>${v[1]}</td><td class="v" id="v_${v[0]}">—</td><td>${v[2]}</td><td class="r">${v[2]==='0/1'?'0 – 1':fmt(v[3],v[5]?1:0)+' – '+fmt(v[4],v[0]==='q_out'?2:1)}</td></tr>`).join('');
+
+document.getElementById('tbJust').innerHTML = VARS.map(v=>`<tr><td>${v[1]}</td><td>${v[6]}</td><td>${v[2]}</td><td class="r">${v[2]==='0/1'?'0 – 1':fmt(v[3],0)+' – '+fmt(v[4],v[0]==='q_out'?2:1)}</td><td>${v[7]}</td><td>${v[8]}</td></tr>`).join('');
+
+/* ================== GAUGE SVG ================== */
+function arc(cx,cy,r,a0,a1){ const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)]; const [x0,y0]=p(a0),[x1,y1]=p(a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1-a0>Math.PI?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; }
+function gauge(id,val,min,max,unid,dec,color,marcas){
+  const el=document.getElementById(id), f=Math.max(0,Math.min(1,((val??min)-min)/(max-min)));
+  const a0=Math.PI, a1=Math.PI+Math.PI*f;
+  let m=''; (marcas||[]).forEach(([v,c])=>{const a=Math.PI+Math.PI*(v-min)/(max-min);
+    m+=`<line x1="${100+58*Math.cos(a)}" y1="${100+58*Math.sin(a)}" x2="${100+90*Math.cos(a)}" y2="${100+90*Math.sin(a)}" stroke="${c}" stroke-width="2.5"/>`;});
+  el.innerHTML = `<path d="${arc(100,100,74,Math.PI,2*Math.PI-0.0001)}" stroke="#e3e8ee" stroke-width="26" fill="none"/>`+
+    (f>0.001?`<path d="${arc(100,100,74,a0,a1)}" stroke="${color}" stroke-width="26" fill="none"/>`:'')+m+
+    `<text x="100" y="94" text-anchor="middle" font-size="27" font-weight="700" fill="#1c2733">${val==null?'—':fmt(val,dec)}</text>`+
+    `<text x="100" y="113" text-anchor="middle" font-size="12" fill="#5d6b7a">${unid}</text>`+
+    `<text x="22" y="116" text-anchor="middle" font-size="10" fill="#5d6b7a">${fmt(min,0)}</text><text x="178" y="116" text-anchor="middle" font-size="10" fill="#5d6b7a">${fmt(max,1)}</text>`;
+}
+
+/* ================== GRÁFICOS ================== */
+Chart.defaults.animation=false; Chart.defaults.font.size=10; Chart.defaults.maintainAspectRatio=false;
+Chart.defaults.plugins.legend.labels.boxWidth=10;
+const C = {azul:'#0b6fa4', celeste:'#36a2eb', naranjo:'#f08c00', verde:'#1f9d55', rojo:'#d42a2a', gris:'#9aa5b1', violeta:'#7048e8'};
+const mini = {plugins:{legend:{display:false},tooltip:{enabled:false}},scales:{x:{display:false},y:{ticks:{maxTicksLimit:3}}},elements:{point:{radius:0}}};
+const ck1 = new Chart(document.getElementById('ck1'),{type:'line',data:{labels:[],datasets:[
+  {data:[],borderColor:C.celeste,borderWidth:1.5,label:'Q out'},{data:[],borderColor:C.rojo,borderDash:[4,3],borderWidth:1.2,label:'Máx'}]},options:mini});
+const ck2 = new Chart(document.getElementById('ck2'),{type:'bar',data:{labels:['Activa','Cerrada'],datasets:[{data:[0,0],backgroundColor:[C.verde,C.gris]}]},
+  options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{maxTicksLimit:4}}}}});
+const ck3 = new Chart(document.getElementById('ck3'),{type:'line',data:{labels:[],datasets:[{data:[],borderColor:C.violeta,stepped:true,borderWidth:1.5,fill:true,backgroundColor:'rgba(112,72,232,.12)'}]},options:mini});
+const ck4 = new Chart(document.getElementById('ck4'),{type:'bar',data:{labels:['Seguro','Rebose'],datasets:[{data:[0,0],backgroundColor:[C.verde,C.rojo]}]},
+  options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{maxTicksLimit:4}}}}});
+
+const tAxis = {ticks:{maxTicksLimit:6,maxRotation:0}};
+const cR1 = new Chart(document.getElementById('cR1'),{type:'line',data:{labels:[],datasets:[
+  {label:'Nivel (cm)',data:[],borderColor:C.azul,borderWidth:2,pointRadius:0,yAxisID:'y'},
+  {label:'Setpoint (cm)',data:[],borderColor:C.gris,borderDash:[5,4],borderWidth:1.5,pointRadius:0,yAxisID:'y'},
+  {label:'Apertura (%)',data:[],borderColor:C.naranjo,borderWidth:2,pointRadius:0,yAxisID:'y2'}]},
+  options:{interaction:{mode:'index',intersect:false},scales:{x:tAxis,
+    y:{min:0,max:40,title:{display:true,text:'cm'}},y2:{min:0,max:100,position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'%'}}}}});
+const cR2 = new Chart(document.getElementById('cR2'),{type:'line',data:{labels:[],datasets:[
+  {label:'Caudal entrada (L/s)',data:[],borderColor:C.violeta,borderWidth:2,pointRadius:0},
+  {label:'Caudal Parshall (L/s)',data:[],borderColor:C.celeste,borderWidth:2,pointRadius:0,fill:true,backgroundColor:'rgba(54,162,235,.12)'}]},
+  options:{interaction:{mode:'index',intersect:false},scales:{x:tAxis,y:{min:0,suggestedMax:3,title:{display:true,text:'L/s'}}}}});
+const cR3 = new Chart(document.getElementById('cR3'),{type:'scatter',data:{datasets:[{label:'Muestras',data:[],pointRadius:2.5,
+  pointBackgroundColor:ctx=>{const n=ctx.raw&&ctx.raw.n; return n==null?C.gris:(n>NIVEL_ALERTA?C.rojo:(n>30?C.naranjo:C.azul));}}]},
+  options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`Apert ${fmt(c.raw.x,1)} % · Q ${fmt(c.raw.y,2)} L/s · Nivel ${fmt(c.raw.n,1)} cm`}}},
+    scales:{x:{min:0,max:100,title:{display:true,text:'Apertura (%)'}},y:{min:0,suggestedMax:3,title:{display:true,text:'Caudal Parshall (L/s)'}}}}});
+const cHist = new Chart(document.getElementById('cHist'),{type:'line',data:{labels:[],datasets:[
+  {label:'Nivel (cm)',data:[],borderColor:C.azul,borderWidth:1.6,pointRadius:0,yAxisID:'y'},
+  {label:'Límite alerta 35 cm',data:[],borderColor:C.rojo,borderDash:[6,4],borderWidth:1.2,pointRadius:0,yAxisID:'y'},
+  {label:'Apertura (%)',data:[],borderColor:C.naranjo,borderWidth:1.2,pointRadius:0,yAxisID:'y2'},
+  {label:'Caudal entrada (L/s)',data:[],borderColor:C.violeta,borderWidth:1.2,pointRadius:0,yAxisID:'y3'}]},
+  options:{interaction:{mode:'index',intersect:false},scales:{x:{ticks:{maxTicksLimit:8,maxRotation:0}},
+    y:{min:0,max:40,title:{display:true,text:'cm'}},y2:{min:0,max:100,position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'%'}},
+    y3:{min:0,max:3,display:false}}}});
+
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-w]').forEach(x=>x.classList.remove('act')); b.classList.add('act'); ventana=+b.dataset.w; dibujarSeries(); });
+
+/* ================== ACTUALIZACIÓN ================== */
+function setLamp(id,on,cls){const e=document.getElementById(id); e.className='lamp'+(on?' on '+(cls||''):'');}
+
+function pintarVariables(){
+  const v = ultimo ? ultimo.v : {};
+  VARS.forEach(([k,,u,mn,mx,d])=>{
+    const x=v[k]; const el=document.getElementById('v_'+k);
+    el.textContent = x==null ? '—' : (u==='0/1' ? (x?'1':'0') : fmt(x,d));
+    document.getElementById('r_'+k).className = (x!=null && u!=='0/1' && (x<mn-0.01||x>mx+0.01)) ? 'fuera':'';
+  });
+  const n=v.nivel;
+  gauge('gNivel',n,0,39.5,'cm',2, n==null?C.gris:(n>NIVEL_ALERTA?C.rojo:(n>30?C.naranjo:C.verde)), [[NIVEL_ALERTA,C.rojo],[v.sp??25,'#1c2733']]);
+  gauge('gApert',v.apertura,0,100,'%',1,C.verde);
+  setLamp('lFcC',!!v.fc_cerr,'amar'); setLamp('lFcA',!!v.fc_ab,'amar');
+  setLamp('lMan',!!v.manual,'amar'); document.getElementById('tMan').textContent = v.manual==null?'—':(v.manual?'MANUAL':'AUTOMÁTICO');
+  setLamp('lCmd',!!v.cmd); document.getElementById('tCmd').textContent = v.cmd==null?'—':(v.cmd?'ABRIR (100 %)':'OFF');
+  const k = ultimo ? ultimo.k : {};
+  document.getElementById('k1').innerHTML=`${fmt(k.q_max,2)} <small>L/s</small>`;
+  document.getElementById('k2').innerHTML=`${fmt(k.t_act,0)} <small>s</small>`;
+  document.getElementById('k3').innerHTML=`${fmt(k.ciclos,0)} <small>ciclos</small>`;
+  document.getElementById('k4').innerHTML=`${fmt(k.t_reb,0)} <small>s</small>`;
+  document.getElementById('k5').innerHTML=`${fmt(k.efic,1)} <small>%</small>`;
+  document.getElementById('tTot').textContent = k.t_tot==null?'—':fmt(k.t_tot,0)+' s';
+  ck2.data.datasets[0].data=[k.t_act||0,Math.max(0,(k.t_tot||0)-(k.t_act||0))]; ck2.update();
+  ck4.data.datasets[0].data=[Math.max(0,(k.t_tot||0)-(k.t_reb||0)),k.t_reb||0]; ck4.update();
+  const e=k.efic; gauge('gEfic',e,0,100,'%',1,e==null?C.gris:(e>=95?C.verde:(e>=85?C.naranjo:C.rojo)));
+}
+
+function dibujarSeries(){
+  const t0 = (serie.length?serie[serie.length-1].t:Date.now()) - ventana*1000;
+  const s = serie.filter(p=>p.t>=t0);
+  const lab = s.map(p=>hora(p.t));
+  cR1.data.labels=lab; cR1.data.datasets[0].data=s.map(p=>p.nivel); cR1.data.datasets[1].data=s.map(p=>p.sp); cR1.data.datasets[2].data=s.map(p=>p.apertura); cR1.update();
+  cR2.data.labels=lab; cR2.data.datasets[0].data=s.map(p=>p.q_in); cR2.data.datasets[1].data=s.map(p=>p.q_out); cR2.update();
+  cR3.data.datasets[0].data=s.map(p=>({x:p.apertura,y:p.q_out,n:p.nivel})); cR3.update();
+  const sk = serie.filter(p=>p.t>=Date.now()-300000 && p.k);
+  ck1.data.labels=sk.map(p=>p.t); ck1.data.datasets[0].data=sk.map(p=>p.q_out); ck1.data.datasets[1].data=sk.map(p=>p.k.q_max); ck1.update();
+  ck3.data.labels=sk.map(p=>p.t); ck3.data.datasets[0].data=sk.map(p=>p.k.ciclos); ck3.update();
+}
+
+let histTick=0;
+function dibujarHistorial(){
+  // máximo ~720 puntos en el gráfico: se submuestrea
+  const paso = Math.max(1,Math.ceil(serie.length/720));
+  const h = serie.filter((p,i)=>i%paso===0 || i===serie.length-1);
+  cHist.data.labels=h.map(p=>hora(p.t));
+  cHist.data.datasets[0].data=h.map(p=>p.nivel); cHist.data.datasets[1].data=h.map(()=>NIVEL_ALERTA);
+  cHist.data.datasets[2].data=h.map(p=>p.apertura); cHist.data.datasets[3].data=h.map(p=>p.q_in); cHist.update();
+  document.getElementById('hInfo').textContent = serie.length ? `${serie.length} registros · desde ${hora(serie[0].t)} hasta ${hora(serie[serie.length-1].t)}` : 'Sin datos aún';
+  const ult = serie.slice(-30).reverse();
+  document.getElementById('tbHist').innerHTML = ult.map(p=>`<tr><td>${hora(p.t)}</td><td>${fmt(p.nivel,2)}</td><td>${fmt(p.apertura,1)}</td><td>${fmt(p.q_in,2)}</td><td>${fmt(p.q_out,2)}</td><td>${fmt(p.sp,1)}</td></tr>`).join('');
+}
+
+document.getElementById('bCsv').onclick=()=>{
+  const rows=[['fecha_hora','nivel_cm','apertura_pct','caudal_entrada_Ls','caudal_parshall_Ls','setpoint_cm']]
+    .concat(serie.map(p=>[new Date(p.t).toISOString(),p.nivel,p.apertura,p.q_in,p.q_out,p.sp]));
+  const blob=new Blob([rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='aguacoop_historial.csv'; a.click();
+};
+
+/* ================== ALERTAS Y ESTADOS ================== */
+function estado(){
+  const edad = lastRx ? (Date.now()-lastRx)/1000 : null;
+  const dWeb=document.getElementById('dWeb'), dNr=document.getElementById('dNr'), dPlc=document.getElementById('dPlc');
+  dWeb.className='dot '+(webOk?'ok':'crit'); document.getElementById('tWeb').textContent = webOk?'Web: conectado':'Web: sin conexión';
+  dNr.className='dot '+(nodered==='online'?'ok':(nodered==='offline'?'crit':''));
+  document.getElementById('tNr').textContent='Node-RED: '+(nodered||'?');
+  const plcOk = ultimo && ultimo.plc && edad!=null && edad<STALE_S;
+  dPlc.className='dot '+(plcOk?'ok':(ultimo?'crit':''));
+  document.getElementById('tPlc').textContent='PLC: '+(plcOk?'ONLINE':(ultimo?'FALLA':'?')) + (ultimo&&ultimo.fuente==='SIM'?' (sim.)':'');
+  document.getElementById('tAge').textContent='Último dato: '+(edad==null?'—':(edad<1.5?'ahora':`hace ${Math.round(edad)} s`));
+
+  const al=[];
+  if(!webOk) al.push(['crit','Sin conexión con el servidor MQTT. Reintentando…']);
+  else if(nodered==='offline') al.push(['crit','ALERTA: Node-RED desconectado. Se muestran los últimos valores recibidos.']);
+  else if(!ultimo) al.push(['warn','Esperando datos desde Node-RED…']);
+  else if(edad>=STALE_S) al.push(['crit',`ALERTA: FALLA DE COMUNICACIÓN. Sin datos hace ${Math.round(edad)} s (valores retenidos).`]);
+  else if(!ultimo.plc) al.push(['crit','ALERTA: FALLA DE COMUNICACIÓN con PLC S7-1200 (valores retenidos).']);
+  if(ultimo){
+    const v=ultimo.v;
+    if(v.nivel>=39.4) al.push(['crit',`¡REBOSE! Nivel en el máximo físico (${fmt(v.nivel,2)} cm).`]);
+    else if(v.nivel>NIVEL_ALERTA) al.push(['crit',`ALERTA DE REBOSE: nivel ${fmt(v.nivel,2)} cm supera 35,0 cm.`]);
+    const fuera = VARS.filter(([k,,u,mn,mx])=>u!=='0/1' && v[k]!=null && (v[k]<mn-0.01||v[k]>mx+0.01)).map(x=>x[1]);
+    if(fuera.length) al.push(['warn','Valor fuera de rango de operación: '+fuera.join(', ')]);
+    if(v.fc_cerr && v.q_in>0.05 && !v.manual) al.push(['warn','Compuerta cerrada con caudal de entrada: revisar actuador.']);
+  }
+  if(!al.length) al.push(['ok','Operación normal: comunicación OK y nivel dentro de márgenes seguros.']);
+  document.getElementById('alertas').innerHTML = al.map(([c,t])=>`<div class="alerta ${c}">${c==='ok'?'✔':'⚠'} ${t}</div>`).join('');
+}
+
+/* ================== MQTT ================== */
+function agregar(p){
+  if(serie.length && p.t<=serie[serie.length-1].t) return;
+  serie.push(p); if(serie.length>MAXPTS) serie.splice(0,serie.length-MAXPTS);
+}
+function onDatos(d){
+  ultimo=d; lastRx=Date.now();
+  agregar({t:d.ts||Date.now(), nivel:d.v.nivel, apertura:d.v.apertura, q_out:d.v.q_out, q_in:d.v.q_in, sp:d.v.sp, k:d.k});
+  pintarVariables(); dibujarSeries();
+  if(++histTick%5===1) dibujarHistorial();
+}
+function onHistorial(h){
+  if(!h||!Array.isArray(h.rows)) return;
+  const primero = serie.length?serie[0].t:Infinity;
+  const viejos = h.rows.filter(r=>r[0]<primero).map(r=>({t:r[0],nivel:r[1],apertura:r[2],q_out:r[3],q_in:r[4],sp:r[5]}));
+  if(viejos.length){ serie.unshift(...viejos); if(serie.length>MAXPTS) serie.splice(0,serie.length-MAXPTS); dibujarSeries(); dibujarHistorial(); }
+}
+function conectar(){
+  const url = BROKERS[brokerIdx % BROKERS.length];
+  client = mqtt.connect(url,{clientId:'web_'+Math.random().toString(16).slice(2,10),reconnectPeriod:0,connectTimeout:8000,clean:true});
+  client.on('connect',()=>{ webOk=true; client.subscribe(TOPIC+'/#',{qos:0}); estado(); });
+  client.on('message',(top,buf)=>{
+    let d; try{ d=JSON.parse(buf.toString()); }catch(e){ return; }
+    if(top===TOPIC+'/datos') onDatos(d);
+    else if(top===TOPIC+'/historial') onHistorial(d);
+    else if(top===TOPIC+'/estado') { nodered=d.nodered||nodered; estado(); }
+  });
+  const fallo=()=>{ if(!client) return; webOk=false; try{client.end(true);}catch(e){} client=null; brokerIdx++; estado(); setTimeout(conectar,2000); };
+  client.on('close',fallo); client.on('error',fallo);
+}
+pintarVariables(); estado(); conectar(); setInterval(estado,1000);
+</script>
+</body>
+</html>
